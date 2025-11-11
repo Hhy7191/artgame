@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang='ko'>
+<head>
+    <meta charset='UTF-8'>
+    <meta name='viewport' content='width=device-width, initial-scale=1.0'>
+    <title>나만의 아트 스튜디오</title>
+    
+    <!-- Tailwind CSS 로드 -->
+    <script src='https://cdn.tailwindcss.com'></script>
+    <style>
+        /* 폰트 설정 */
+        body { font-family: 'Inter', sans-serif; }
+        
+        /* 캔버스 스타일: 부모 컨테이너에 맞게 반응형으로 조정 */
+        #drawingCanvas {
+            background-color: #ffffff;
+            touch-action: none; /* 터치 스크롤 방지 */
+            cursor: crosshair;
+        }
+        
+        /* 커서 스타일 변경 */
+        .cursor-brush { cursor: crosshair; }
+        .cursor-text { cursor: text; }
+
+        /* 템플릿 썸네일 스타일 */
+        .template-thumbnail {
+            width: 35px; 
+            height: 35px;
+            object-fit: cover;
+            cursor: pointer;
+            transition: transform 0.1s;
+            flex-shrink: 0; 
+        }
+
+        .template-thumbnail:hover {
+            transform: scale(1.05);
+        }
+
+        .template-thumbnail.active {
+            box-shadow: 0 0 0 3px #4F46E5; /* 보라색 테두리로 활성화 표시 */
+        }
+        
+        /* 색상 팔레트 버튼 스타일 */
+        .color-swatch {
+            width: 28px; 
+            height: 28px;
+            border-radius: 50%;
+            cursor: pointer;
+            border: 2px solid transparent;
+            transition: transform 0.1s, border-color 0.1s;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+            flex-shrink: 0; 
+        }
+
+        .color-swatch:hover {
+            transform: scale(1.1);
+        }
+
+        .color-swatch.active-swatch {
+            border-color: #4F46E5; /* 활성화된 색상 표시 */
+        }
+        
+        /* 모드 버튼 스타일 */
+        .mode-button.active-mode {
+            background-color: #4F46E5 !important;
+            color: white !important;
+        }
+
+        /* 메시지 박스 스타일 */
+        #messageBox {
+            position: fixed;
+            top: 1rem;
+            right: 1rem;
+            z-index: 50;
+        }
+    </style>
+</head>
+<!-- body 높이를 h-screen(100vh)으로 설정하여 뷰포트 전체를 채웁니다. -->
+<body class="bg-gray-100 h-screen p-4 flex flex-col items-center justify-center">
+
+    <!-- 수정: max-h-[96vh]로 설정하여 화면에 맞게 조정하고, overflow-hidden 및 flex-col을 추가하여 내부 요소의 높이를 관리합니다. -->
+    <div class="w-full max-w-6xl bg-white shadow-2xl rounded-xl p-6 space-y-6 max-h-[96vh] overflow-hidden flex flex-col">
+        <h1 class="text-3xl font-extrabold text-gray-800 text-center mb-4 flex-shrink-0">나만의 아트 스튜디오</h1>
+
+        <!-- 캔버스 및 도구 영역을 위한 Flex 컨테이너 (flex-grow로 남은 공간 차지, min-h-0 필수) -->
+        <div class="flex flex-col lg:flex-row gap-6 flex-grow min-h-0">
+            
+            <!-- 1. 도구 영역 (왼쪽, 작은 화면에서는 상단) -->
+            <!-- 수정: lg:h-full lg:overflow-y-auto를 추가하여 도구 영역만 스크롤되도록 합니다. -->
+            <div class="lg:w-1/3 space-y-4 flex-shrink-0 lg:h-full lg:overflow-y-auto">
+                
+                <!-- 모드 선택 (브러시/텍스트) -->
+                <div class="bg-indigo-50 p-3 rounded-lg shadow-sm">
+                    <h3 class="text-lg font-semibold mb-2 text-gray-700">작업 모드</h3>
+                    <div class="grid grid-cols-2 gap-3">
+                        <button id="brushModeButton" class="mode-button active-mode bg-indigo-200 hover:bg-indigo-300 text-indigo-800 font-bold py-2 rounded-lg transition duration-150 shadow-md">
+                            브러시
+                        </button>
+                        <button id="textModeButton" class="mode-button bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold py-2 rounded-lg transition duration-150 shadow-md">
+                            텍스트
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 브러시/텍스트 설정 -->
+                <div id="brushSettings" class="bg-gray-50 p-3 rounded-lg shadow-sm">
+                    <h3 class="text-lg font-semibold mb-2 text-gray-700">브러시 설정</h3>
+                    
+                    <!-- 11가지 색상 팔레트 (한 줄 표시) -->
+                    <div id="colorPalette" class="flex overflow-x-auto gap-3 pb-2 mb-4 whitespace-nowrap">
+                        <!-- JS를 통해 색상 버튼이 여기에 삽입됩니다. -->
+                    </div>
+
+                    <!-- 상세 색상 선택기 및 크기 -->
+                    <div class="flex items-center justify-between space-x-4">
+                        
+                        <!-- 상세 색상 선택 -->
+                        <div class="flex items-center space-x-2">
+                            <label for="brushColor" class="text-gray-600">상세 색상:</label>
+                            <input type="color" id="brushColor" value="#000000" class="h-8 w-8 rounded-md border-gray-300 cursor-pointer">
+                        </div>
+                        
+                        <!-- 브러시 크기 선택 -->
+                        <div class="flex items-center space-x-2">
+                            <label for="brushSize" class="text-gray-600">크기:</label>
+                            <input type="range" id="brushSize" min="1" max="50" value="5" class="w-24">
+                            <span id="brushSizeDisplay" class="text-gray-700 font-medium">5</span>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 텍스트 설정 (초기 숨김) -->
+                <div id="textSettings" class="bg-gray-50 p-3 rounded-lg shadow-sm hidden">
+                    <h3 class="text-lg font-semibold mb-2 text-gray-700">텍스트 설정</h3>
+                    <div class="flex items-center justify-between space-x-4">
+                        <div class="flex items-center space-x-2">
+                            <label for="fontSize" class="text-gray-600">폰트 크기:</label>
+                            <input type="range" id="fontSize" min="12" max="100" value="24" class="w-24">
+                            <span id="fontSizeDisplay" class="text-gray-700 font-medium">24px</span>
+                        </div>
+                        <select id="fontStyle" class="p-2 border border-gray-300 rounded-lg">
+                            <option value="Noto Sans KR">Noto Sans KR (기본)</option>
+                            <option value="serif">Serif (명조체)</option>
+                            <option value="monospace">Monospace (고정폭)</option>
+                        </select>
+                    </div>
+                    <input type="text" id="textInput" placeholder="캔버스에 삽입할 텍스트를 입력하세요" class="w-full mt-3 p-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+
+
+                <!-- 로르샤흐 이미지 선택 -->
+                <div class="bg-gray-50 p-3 rounded-lg shadow-sm w-full">
+                    <h3 class="text-lg font-semibold mb-2 text-gray-700">로르샤흐 이미지 선택</h3>
+                    <div id="templateContainer" class="flex space-x-2 overflow-x-auto pb-1">
+                        <!-- 템플릿 썸네일이 JS를 통해 여기에 삽입됩니다. -->
+                    </div>
+                </div>
+
+                <!-- AI 프롬프트 입력 및 올리기 버튼 -->
+                <div class="bg-gray-50 p-3 rounded-lg shadow-sm">
+                    <h3 class="text-lg font-semibold mb-2 text-gray-700 font-bold">AI 프롬프트</h3>
+                    <div class="flex space-x-2">
+                        <input type="text" id="promptInput" placeholder="AI 이미지 생성에 사용할 프롬프트를 입력하세요" class="flex-grow p-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <button id="placePromptButton" class="bg-indigo-500 hover:bg-indigo-600 text-white font-bold py-2 px-4 rounded-lg transition duration-150 shadow-md flex-shrink-0">
+                            올리기
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 액션 버튼 -->
+                <!-- 컬럼 수를 1개로 줄여 세로로 배열 -->
+                <div class="grid grid-cols-1 gap-3 pt-2"> 
+                    <!-- 전체 지우기: 연한 핑크 (bg-pink-300) -->
+                    <button id="clearButton" class="bg-pink-300 hover:bg-pink-400 text-gray-800 font-bold py-3 px-4 rounded-lg transition duration-150 shadow-md">
+                        전체 지우기
+                    </button>
+                    <!-- 되돌리기: 연한 노랑 (bg-yellow-300) -->
+                    <button id="undoButton" class="bg-yellow-300 hover:bg-yellow-400 text-gray-800 font-bold py-3 px-4 rounded-lg transition duration-150 shadow-md">
+                        되돌리기
+                    </button>
+                    <!-- 저장: 연한 연두 (bg-green-300) -->
+                    <button id="saveButton" class="bg-green-300 hover:bg-green-400 text-gray-800 font-bold py-3 px-4 rounded-lg transition duration-150 shadow-md">
+                        저장
+                    </button>
+                </div>
+            </div>
+
+            <!-- 2. 캔버스 영역 (오른쪽, flex-grow로 남은 공간 모두 차지) -->
+            <div id="canvasContainer" class="lg:w-2/3 relative bg-gray-200 border-4 border-gray-300 rounded-xl overflow-hidden shadow-inner flex-grow">
+                <!-- 수정: h-full을 추가하여 부모 컨테이너의 높이를 채우도록 합니다. -->
+                <canvas id="drawingCanvas" class="w-full h-full cursor-brush" width="800" height="600"></canvas>
+                <div id="loadingIndicator" class="absolute inset-0 bg-gray-800 bg-opacity-70 flex items-center justify-center text-white text-lg font-semibold hidden rounded-xl">
+                    이미지 로딩 중...
+                </div>
+            </div>
+        </div>
+        
+    </div>
+    
+    <!-- 메시지 박스 컨테이너 -->
+    <div id="messageBox"></div>
+
+    <script>
+        const canvas = document.getElementById('drawingCanvas');
+        const ctx = canvas.getContext('2d');
+        const brushColorInput = document.getElementById('brushColor');
+        const brushSizeInput = document.getElementById('brushSize');
+        const brushSizeDisplay = document.getElementById('brushSizeDisplay');
+        const promptInput = document.getElementById('promptInput');
+        const templateContainer = document.getElementById('templateContainer');
+        const loadingIndicator = document.getElementById('loadingIndicator');
+        const colorPaletteContainer = document.getElementById('colorPalette');
+        const canvasContainer = document.getElementById('canvasContainer');
+
+        // 모드 및 텍스트 관련 DOM 요소
+        const brushModeButton = document.getElementById('brushModeButton');
+        const textModeButton = document.getElementById('textModeButton');
+        const brushSettings = document.getElementById('brushSettings');
+        const textSettings = document.getElementById('textSettings');
+        const textInput = document.getElementById('textInput');
+        const fontSizeInput = document.getElementById('fontSize');
+        const fontSizeDisplay = document.getElementById('fontSizeDisplay');
+        const fontStyleInput = document.getElementById('fontStyle');
+        const placePromptButton = document.getElementById('placePromptButton'); 
+
+        let isDrawing = false;
+        let lastX = 0;
+        let lastY = 0;
+        let hasDrawn = false;
+        let history = [];
+        let historyIndex = -1;
+        let currentInputPrompt = '';
+        let drawingMode = 'brush'; // 'brush' 또는 'text'
+
+        // 11가지 색상 팔레트 정의
+        const colorPalette = [
+            '#000000', '#FFFFFF', '#FF0000', '#FFA500', 
+            '#FFFF00', '#008000', '#00FFFF', '#0000FF', 
+            '#4B0082', '#800080', '#FFC0CB'
+        ];
+        
+        // ----------------------------------------------------------------
+        // --- Core Functions: Initialization, State, UI ---
+        // ----------------------------------------------------------------
+
+        // 색상 활성화 상태 업데이트 함수
+        function updateActiveColorSwatch(color) {
+            document.querySelectorAll('.color-swatch').forEach(swatch => {
+                const swatchColor = swatch.getAttribute('data-color').toLowerCase();
+                const normalizedColor = color.toLowerCase();
+                
+                if (swatchColor === normalizedColor) {
+                    swatch.classList.add('active-swatch');
+                } else {
+                    swatch.classList.remove('active-swatch');
+                }
+            });
+        }
+        
+        // 브러시 색상 설정 및 UI 업데이트
+        function setBrushColor(color) {
+            ctx.strokeStyle = color;
+            ctx.fillStyle = color; // 텍스트 모드를 위해 fillStyle도 설정
+            brushColorInput.value = color; // 상세 색상 선택기 업데이트
+            updateActiveColorSwatch(color); // 팔레트 활성화 상태 업데이트
+        }
+
+
+        // 초기 설정 및 크기 조정
+        function initializeCanvas() {
+            // 수정: 캔버스 크기를 컨테이너의 현재 크기에 맞게 설정하여 반응성을 확보합니다.
+            canvas.width = canvasContainer.clientWidth;
+            canvas.height = canvasContainer.clientHeight; 
+
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            setBrushColor(brushColorInput.value); // 초기 색상 설정
+            ctx.lineWidth = brushSizeInput.value;
+            ctx.font = `${fontSizeInput.value}px ${fontStyleInput.value}`;
+
+            // 배경을 흰색으로 채우기
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // 초기 상태 저장 (최초 1회만)
+            if (history.length === 0) {
+                saveState(); 
+            }
+            updateCanvasCursor(); // 초기 커서 설정
+        }
+
+        // 상태 저장 함수 (되돌리기 기능을 위해)
+        function saveState() {
+            if (historyIndex < history.length - 1) {
+                history = history.slice(0, historyIndex + 1);
+            }
+            const dataURL = canvas.toDataURL();
+            history.push(dataURL);
+            historyIndex++;
+
+            if (history.length > 20) {
+                history.shift();
+                historyIndex--;
+            }
+        }
+
+        // 상태 복원 함수
+        function restoreState(index) {
+            if (index < 0 || index >= history.length) return;
+
+            const img = new Image();
+            img.onload = () => {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                // 캔버스 크기가 변경될 수 있으므로 현재 캔버스 크기에 맞춰 그립니다.
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                historyIndex = index;
+            };
+            img.src = history[index];
+        }
+
+        // 메시지 표시 함수
+        function showMessage(text) {
+            const box = document.createElement('div');
+            box.textContent = text;
+            box.className = 'bg-gray-800 text-white px-4 py-2 rounded-lg shadow-xl opacity-0 transition-opacity duration-300';
+            document.getElementById('messageBox').appendChild(box);
+            
+            setTimeout(() => {
+                box.style.opacity = '1';
+            }, 10);
+
+            setTimeout(() => {
+                box.style.opacity = '0';
+                box.addEventListener('transitionend', () => box.remove());
+            }, 3000);
+        }
+
+        // 캔버스 커서 업데이트
+        function updateCanvasCursor() {
+            canvas.className = canvas.className.replace(/cursor-(brush|text)/, '');
+            if (drawingMode === 'brush') {
+                canvas.classList.add('cursor-brush');
+            } else {
+                canvas.classList.add('cursor-text');
+            }
+        }
+        
+        // ----------------------------------------------------------------
+        // --- Drawing Logic (Brush Mode) ---
+        // ----------------------------------------------------------------
+
+        // 좌표 가져오기 (마우스 및 터치 지원)
+        function getCoords(e) {
+            const rect = canvas.getBoundingClientRect();
+            let clientX, clientY;
+
+            if (e.touches && e.touches.length > 0) {
+                clientX = e.touches[0].clientX;
+                clientY = e.touches[0].clientY;
+            } else {
+                clientX = e.clientX;
+                clientY = e.clientY;
+            }
+
+            return {
+                x: clientX - rect.left,
+                y: clientY - rect.top
+            };
+        }
+
+        // 그리기 시작
+        function startDrawing(e) {
+            e.preventDefault();
+            if (drawingMode !== 'brush') return;
+
+            isDrawing = true;
+            hasDrawn = true;
+            const coords = getCoords(e);
+            [lastX, lastY] = [coords.x, coords.y];
+            ctx.beginPath();
+            ctx.moveTo(lastX, lastY); 
+            ctx.lineTo(lastX, lastY); 
+            ctx.stroke();
+            ctx.closePath();
+        }
+
+        // 그리기
+        function draw(e) {
+            e.preventDefault();
+            if (!isDrawing || drawingMode !== 'brush') return;
+            
+            const coords = getCoords(e);
+
+            ctx.beginPath();
+            ctx.moveTo(lastX, lastY);
+            ctx.lineTo(coords.x, coords.y);
+            ctx.stroke();
+            
+            [lastX, lastY] = [coords.x, coords.y];
+        }
+
+        // 그리기 종료
+        function stopDrawing(e) {
+            if (isDrawing) {
+                isDrawing = false;
+                saveState();
+            }
+        }
+        
+        // ----------------------------------------------------------------
+        // --- Text Logic (Text Mode) ---
+        // ----------------------------------------------------------------
+        
+        function handleTextPlacement(e) {
+            if (drawingMode !== 'text') return;
+            
+            const textToInsert = textInput.value.trim();
+            if (!textToInsert) {
+                showMessage('텍스트 입력창에 삽입할 텍스트를 먼저 입력하세요.');
+                return;
+            }
+            
+            const coords = getCoords(e);
+            const x = coords.x;
+            const y = coords.y;
+
+            // 텍스트 스타일 설정 (Text Mode 전용 설정 사용)
+            ctx.font = `${fontSizeInput.value}px ${fontStyleInput.value}`;
+            ctx.fillStyle = brushColorInput.value; 
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+
+            // 텍스트 그리기
+            ctx.fillText(textToInsert, x, y);
+
+            showMessage(`텍스트가 [${Math.round(x)}, ${Math.round(y)}]에 삽입되었습니다.`);
+            saveState(); 
+            
+            textInput.value = '';
+        }
+        
+        // ----------------------------------------------------------------
+        // --- AI Prompt Placement Logic ---
+        // ----------------------------------------------------------------
+        
+        function placeAIPromptOnCanvas() {
+            const promptText = promptInput.value.trim();
+            
+            if (!promptText) {
+                showMessage('AI 프롬프트 칸에 먼저 텍스트를 입력하세요.');
+                return;
+            }
+            
+            // 캔버스 하단 좌측에 텍스트를 고정 위치에 표시
+            const padding = 20;
+            const x = padding;
+            const y = canvas.height - padding; 
+
+            // 텍스트 스타일 설정 (프롬프트 전용 스타일)
+            const promptFontSize = 20;
+            const promptFontFamily = 'Noto Sans KR';
+            
+            // 현재 상태 저장 (되돌리기를 위해)
+            const originalFillStyle = ctx.fillStyle;
+            const originalFont = ctx.font;
+            const originalTextAlign = ctx.textAlign;
+            const originalTextBaseline = ctx.textBaseline;
+            
+            // 텍스트 스타일 설정
+            ctx.font = `bold ${promptFontSize}px ${promptFontFamily}`;
+            ctx.fillStyle = '#1F2937'; // 진한 회색으로 고정 (배경 대비 잘 보이도록)
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'bottom';
+            
+            // 프롬프트 텍스트 앞에 접두사 추가
+            const displayPrompt = `[AI Prompt] ${promptText}`;
+
+            // 텍스트 너비 확인 (캔버스 크기를 넘지 않도록)
+            const maxWidth = canvas.width - (padding * 2);
+            let textToDraw = displayPrompt;
+
+            if (ctx.measureText(displayPrompt).width > maxWidth) {
+                // 텍스트가 너무 길면 잘라내고 '...' 추가
+                let currentText = displayPrompt;
+                while (ctx.measureText(currentText + '...').width > maxWidth) {
+                    currentText = currentText.substring(0, currentText.length - 1);
+                }
+                textToDraw = currentText + '...';
+                showMessage(`프롬프트가 길어 캔버스 너비에 맞게 잘렸습니다: "${textToDraw}"`);
+            } else {
+                showMessage(`AI 프롬프트가 캔버스 좌측 하단에 삽입되었습니다.`);
+            }
+
+            // 텍스트 그리기
+            ctx.fillText(textToDraw, x, y);
+
+            // 캔버스 상태 복원
+            ctx.fillStyle = originalFillStyle;
+            ctx.font = originalFont;
+            ctx.textAlign = originalTextAlign;
+            ctx.textBaseline = originalTextBaseline;
+
+            saveState(); // 상태 저장
+        }
+        
+        // ----------------------------------------------------------------
+        // --- UI Rendering ---
+        // ----------------------------------------------------------------
+        
+        function renderColorPalette() {
+            colorPalette.forEach(color => {
+                const swatch = document.createElement('div');
+                swatch.className = 'color-swatch';
+                swatch.style.backgroundColor = color;
+                swatch.setAttribute('data-color', color);
+                
+                if (color.toUpperCase() === '#FFFFFF') {
+                    swatch.style.border = '2px solid #ccc';
+                }
+
+                swatch.addEventListener('click', () => {
+                    setBrushColor(color);
+                });
+
+                colorPaletteContainer.appendChild(swatch);
+            });
+            
+            updateActiveColorSwatch(brushColorInput.value);
+        }
+        
+        const templates = [
+            { name: '로르샤흐 1', url: 'https://i.postimg.cc/kg20RfFr/1.png' },
+            { name: '로르샤흐 2', url: 'https://i.postimg.cc/T3BZVgCY/2.png' },
+            { name: '로르샤흐 3', url: 'https://i.postimg.cc/Jn3V40Ng/3.png' },
+            { name: '로르샤흐 4', url: 'https://i.postimg.cc/rmGXFsGm/4.png' },
+            { name: '로르샤흐 5', url: 'https://i.postimg.cc/nzKbcrKf/5.png' },
+            { name: '로르샤흐 6', url: 'https://i.postimg.cc/ZRzzSpdM/6.png' },
+            { name: '로르샤흐 7', url: 'https://i.postimg.cc/6q9s7KzL/7.png' },
+            { name: '로르샤흐 8', url: 'https://i.postimg.cc/j2vpP1FY/8.png' },
+            { name: '로르샤흐 9', url: 'https://i.postimg.cc/cLPVRwT2/9.png' },
+            { name: '로르샤흐 10', url: 'https://i.postimg.cc/CxR3nmHT/10.png' }
+        ];
+
+        function loadTemplate(url) {
+            loadingIndicator.classList.remove('hidden');
+
+            const img = new Image();
+            img.onload = () => {
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, canvas.width, canvas.height); // 배경 흰색으로 지우기
+
+                // 현재 파일에 정의된 비율 (가로 50%, 세로 70%)
+                const widthScale = 0.5;
+                const heightScale = 0.7; 
+                
+                const drawWidth = canvas.width * widthScale;
+                const drawHeight = canvas.height * heightScale;
+                
+                // 기존 중앙 정렬 (X축)
+                const centerOffsetX = (canvas.width - drawWidth) / 2;
+                
+                // 5% 오른쪽 이동 요청 반영: 캔버스 너비의 5%를 더함
+                const shiftRight = canvas.width * 0.05; 
+                const offsetX = centerOffsetX + shiftRight;
+                
+                const offsetY = (canvas.height - drawHeight) / 2;
+                
+                ctx.drawImage(img, offsetX, offsetY, drawWidth, drawHeight);
+                
+                saveState();
+                showMessage('로르샤흐 이미지가 로드되었습니다.');
+                loadingIndicator.classList.add('hidden');
+            };
+            img.onerror = () => {
+                showMessage('로르샤흐 이미지 로드에 실패했습니다.');
+                loadingIndicator.classList.add('hidden');
+            };
+            img.crossOrigin = "Anonymous";
+            img.src = url;
+        }
+
+        function renderTemplates() {
+            templates.forEach((template, index) => {
+                const img = document.createElement('img');
+                img.src = template.url;
+                img.alt = template.name;
+                img.title = template.name;
+                img.className = 'template-thumbnail rounded-md';
+                img.dataset.url = template.url;
+
+                if (index === 0) { 
+                    img.classList.add('active');
+                }
+
+                img.addEventListener('click', () => {
+                    document.querySelectorAll('.template-thumbnail').forEach(t => t.classList.remove('active'));
+                    img.classList.add('active');
+                    loadTemplate(template.url);
+                });
+                templateContainer.appendChild(img);
+            });
+            
+            if (templates.length > 0) {
+                loadTemplate(templates[0].url);
+            }
+        }
+        
+        // ----------------------------------------------------------------
+        // --- Event Listeners and Setup ---
+        // ----------------------------------------------------------------
+        
+        // 모드 전환 함수
+        function setDrawingMode(mode) {
+            drawingMode = mode;
+            brushModeButton.classList.remove('active-mode', 'bg-indigo-200', 'text-indigo-800');
+            brushModeButton.classList.add('bg-gray-200', 'text-gray-800');
+            textModeButton.classList.remove('active-mode', 'bg-indigo-200', 'text-indigo-800');
+            textModeButton.classList.add('bg-gray-200', 'text-gray-800');
+
+            if (mode === 'brush') {
+                brushModeButton.classList.add('active-mode', 'bg-indigo-200', 'text-indigo-800');
+                brushSettings.classList.remove('hidden');
+                textSettings.classList.add('hidden');
+            } else {
+                textModeButton.classList.add('active-mode', 'bg-indigo-200', 'text-indigo-800');
+                textSettings.classList.remove('hidden');
+                brushSettings.classList.add('hidden');
+            }
+            updateCanvasCursor();
+        }
+
+        // 초기화 및 템플릿, 팔레트 렌더링
+        window.addEventListener('load', () => {
+            initializeCanvas();
+            renderTemplates();
+            renderColorPalette();
+        });
+        
+        // 화면 크기 변경 시 캔버스 크기 재조정 및 내용 복원
+        window.addEventListener('resize', () => {
+            // 현재 캔버스 내용 저장
+            const currentData = canvas.toDataURL(); 
+            
+            // 캔버스 크기 재조정 (내부 버퍼 포함)
+            canvas.width = canvasContainer.clientWidth;
+            canvas.height = canvasContainer.clientHeight;
+            
+            // 저장된 내용을 복원
+            const img = new Image();
+            img.onload = () => {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                // 새로운 크기에 맞춰 이미지를 그립니다. (비율이 변경될 수 있음)
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height); 
+            };
+            img.src = currentData;
+            
+            // 브러시 설정 재적용
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.strokeStyle = brushColorInput.value;
+            ctx.fillStyle = brushColorInput.value;
+            ctx.lineWidth = brushSizeInput.value;
+        });
+
+
+        // 모드 전환 버튼 이벤트
+        brushModeButton.addEventListener('click', () => setDrawingMode('brush'));
+        textModeButton.addEventListener('click', () => setDrawingMode('text'));
+        
+        // 상세 색상 선택기 변경
+        brushColorInput.addEventListener('input', (e) => {
+            setBrushColor(e.target.value);
+        });
+
+        // 브러시 크기 변경
+        brushSizeInput.addEventListener('input', (e) => {
+            ctx.lineWidth = e.target.value;
+            brushSizeDisplay.textContent = e.target.value;
+        });
+        
+        // 폰트 크기 변경
+        fontSizeInput.addEventListener('input', (e) => {
+            fontSizeDisplay.textContent = `${e.target.value}px`;
+        });
+        
+        // 폰트 스타일 변경
+        fontStyleInput.addEventListener('change', (e) => {
+            // 캔버스 폰트는 텍스트 입력 시점에 설정되므로, UI만 업데이트합니다.
+        });
+
+
+        // 프롬프트 입력 변경
+        promptInput.addEventListener('input', (e) => {
+            currentInputPrompt = e.target.value;
+        });
+        
+        // AI 프롬프트 '올리기' 버튼 이벤트
+        placePromptButton.addEventListener('click', placeAIPromptOnCanvas);
+
+
+        // 전체 지우기 버튼
+        document.getElementById('clearButton').addEventListener('click', () => {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            hasDrawn = false;
+            saveState();
+            showMessage('캔버스가 초기화되었습니다.');
+        });
+
+        // 되돌리기 버튼
+        document.getElementById('undoButton').addEventListener('click', () => {
+            if (historyIndex > 0) {
+                restoreState(historyIndex - 1);
+                showMessage('실행 취소되었습니다.');
+            } else {
+                showMessage('더 이상 되돌릴 수 없습니다.');
+            }
+        });
+        
+        // 저장 기능 (다운로드 + Padlet 링크 열기)
+        const PADLET_URL = 'https://padlet.com/hy7191/padlet-vvey0i7aoep7kju6'; 
+        
+        document.getElementById('saveButton').addEventListener('click', () => {
+            // 1. 캔버스 이미지 저장 (다운로드)
+            let finalPrompt = currentInputPrompt || (hasDrawn ? '사용자가 직접 그린 스케치입니다.' : '빈 캔버스');
+            
+            const safeFileName = finalPrompt.replace(/[^a-z0-9ㄱ-ㅎ가-힣\s]/gi, '').substring(0, 20).trim() || 'my_sketch';
+            const fileName = `sketch_with_${safeFileName.replace(/\s/g, '_')}_${Date.now()}.png`;
+
+            const imageURL = canvas.toDataURL('image/png'); 
+            
+            const a = document.createElement('a');
+            a.href = imageURL;
+            a.download = fileName;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+
+            showMessage('그림이 성공적으로 저장되었습니다!');
+
+            // 2. Padlet URL 열기
+            window.open(PADLET_URL, '_blank');
+            showMessage('Padlet 페이지를 새 창에서 엽니다.');
+        });
+
+
+        // --- Canvas Event Listeners (Unified) ---
+        
+        canvas.addEventListener('mousedown', (e) => {
+            if (drawingMode === 'brush') startDrawing(e);
+        });
+        canvas.addEventListener('mousemove', draw);
+        canvas.addEventListener('mouseup', (e) => {
+            if (drawingMode === 'brush') stopDrawing(e);
+        });
+        canvas.addEventListener('mouseout', (e) => {
+            if (drawingMode === 'brush') stopDrawing(e);
+        });
+        
+        // 텍스트 모드에서는 클릭 시 텍스트 배치
+        canvas.addEventListener('click', (e) => {
+            if (drawingMode === 'text') handleTextPlacement(e);
+        });
+
+
+        // Touch Events
+        canvas.addEventListener('touchstart', (e) => {
+            if (drawingMode === 'brush') startDrawing(e);
+        });
+        canvas.addEventListener('touchmove', draw);
+        canvas.addEventListener('touchend', (e) => {
+            if (drawingMode === 'brush') stopDrawing(e);
+        });
+
+    </script>
+</body>
+</html>
